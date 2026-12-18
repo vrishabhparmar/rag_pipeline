@@ -7,6 +7,7 @@
 **Future Execution Modes:** Cloud providers and FastAPI backend
 
 ---
+```text
 
 rag-studio/
 │
@@ -51,6 +52,9 @@ rag-studio/
 │
 ├── README.md
 └── .gitignore
+
+```
+
 
 
 ## 1. Project Vision
