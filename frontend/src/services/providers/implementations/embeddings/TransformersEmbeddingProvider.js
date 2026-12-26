@@ -18,6 +18,8 @@ export class TransformersEmbeddingProvider extends EmbeddingProvider {
 
         /** @type {"wasm" | "webgpu"}  */
         this.device = null
+
+        this.capabilities = null
     }
     /** Loads embedding model
      * 
@@ -51,7 +53,7 @@ export class TransformersEmbeddingProvider extends EmbeddingProvider {
 
         try {
 
-            await client.initialize(
+            const result = await client.initialize(
                 { modelId, device, dtype },
                 onProgress
             )
@@ -59,11 +61,18 @@ export class TransformersEmbeddingProvider extends EmbeddingProvider {
             this.modelId = modelId;
             this.device = device
             this.status = "ready";
+            this.capabilities = {
+                modelMaxLength: result.modelMaxLength,
+                maxPositionEmbeddings: result.maxPositionEmbeddings,
+                maxSequenceLength: result.maxSequenceLength,
+                maxContentTokens: result.maxContentTokens
+            }
 
             return {
                 modelId,
                 device,
                 status: this.status,
+                capabilities: this.capabilities
             };
 
         } catch (error) {
@@ -71,6 +80,7 @@ export class TransformersEmbeddingProvider extends EmbeddingProvider {
             this.client = null;
             this.modelId = null;
             this.device = null;
+            this.capabilities = null;
             this.status = "error";
 
             throw error;
@@ -84,7 +94,7 @@ export class TransformersEmbeddingProvider extends EmbeddingProvider {
      * @returns {Promise<number[][]>} Array of embedding vectors.
      * @throws {Error} If the model is not initialized or texts are invalid.
      */
-    async embed(texts, { batchSize = 16, onProgress } = {}) {
+    async embed(texts, { batchSize = 16, allowTruncation = false, onProgress } = {}) {
         if (!this.client || this.status !== "ready") {
             throw new Error("Embedding model is not initialized.");
         }
@@ -103,6 +113,7 @@ export class TransformersEmbeddingProvider extends EmbeddingProvider {
 
         return this.client.embed(texts, {
             batchSize,
+            allowTruncation,
             onProgress,
         });
     }
@@ -123,6 +134,7 @@ export class TransformersEmbeddingProvider extends EmbeddingProvider {
             this.client = null;
             this.modelId = null;
             this.device = null;
+            this.capabilities = null;
             this.status = "idle";
         }
     }

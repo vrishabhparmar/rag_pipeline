@@ -21,6 +21,28 @@ function sendMessage(message) {
     self.postMessage(message);
 }
 
+function getModelMetadata(pipelineInstance) {
+    const modelMaxLength = pipelineInstance?.tokenizer?.model_max_length ?? null;
+    const maxPositionEmbeddings =
+        pipelineInstance?.model?.config?.max_position_embeddings ?? null;
+
+    const limits = [modelMaxLength, maxPositionEmbeddings].filter(
+        (n) => Number.isFinite(n) && n > 0
+    );
+    const maxSequenceLength = limits.length > 0 ? Math.min(...limits) : null;
+    const specialTokensOverhead = 2; // [CLS] and [SEP]
+
+    return {
+        modelMaxLength,
+        maxPositionEmbeddings,
+        maxSequenceLength,
+        maxContentTokens:
+            maxSequenceLength !== null
+                ? Math.max(0, maxSequenceLength - specialTokensOverhead)
+                : null,
+    };
+}
+
 async function initializeModel(requestId, config) {
     const {
         modelId,
@@ -34,6 +56,7 @@ async function initializeModel(requestId, config) {
                 status: "ready",
                 modelId,
                 cached: true,
+                ...getModelMetadata(extractor)
             })
         );
         return;
@@ -65,6 +88,7 @@ async function initializeModel(requestId, config) {
                 status: "ready",
                 modelId,
                 device,
+                ...getModelMetadata(extractor)
             })
         );
     } catch (error) {
@@ -77,43 +101,61 @@ async function initializeModel(requestId, config) {
 }
 
 async function generateEmbeddings(requestId, payload) {
-    if (!extractor) {
-        sendMessage(
-            createErrorMessage(
-                requestId,
-                new Error("Embedding model is not initialized.")
-            )
-        );
-        return;
-    }
-
-    const { texts, batchSize = 16 } = payload;
-
-    if (
-        !Array.isArray(texts) ||
-        texts.length === 0 ||
-        texts.some((text) => typeof text !== "string" || !text.trim())
-    ) {
-        sendMessage(
-            createErrorMessage(
-                requestId,
-                new Error("Provide a non-empty array of valid texts.")
-            )
-        );
-        return;
-    }
-
-    if (!Number.isInteger(batchSize) || batchSize <= 0) {
-        sendMessage(
-            createErrorMessage(
-                requestId,
-                new Error("Batch size must be a positive integer.")
-            )
-        );
-        return;
-    }
-
     try {
+        if (!extractor) {
+            sendMessage(
+                createErrorMessage(
+                    requestId,
+                    new Error("Embedding model is not initialized.")
+                )
+            );
+            return;
+        }
+
+        const { texts, batchSize = 16, allowTruncation = false } = payload;
+
+        if (
+            !Array.isArray(texts) ||
+            texts.length === 0 ||
+            texts.some((text) => typeof text !== "string" || !text.trim())
+        ) {
+            sendMessage(
+                createErrorMessage(
+                    requestId,
+                    new Error("Provide a non-empty array of valid texts.")
+                )
+            );
+            return;
+        }
+
+        if (!Number.isInteger(batchSize) || batchSize <= 0) {
+            sendMessage(
+                createErrorMessage(
+                    requestId,
+                    new Error("Batch size must be a positive integer.")
+                )
+            );
+            return;
+        }
+
+        const { maxSequenceLength } = getModelMetadata(extractor);
+
+        if (!allowTruncation && maxSequenceLength !== null) {
+            for (const text of texts) {
+                const tokenCount = extractor.tokenizer.encode(text, {
+                    add_special_tokens: true,
+                }).length;
+
+                if (tokenCount > maxSequenceLength) {
+                    throw new Error(
+                        `Input exceeds model max sequence length (${tokenCount} > ${maxSequenceLength} tokens including special tokens).`
+                    );
+                }
+            }
+        }
+
+
+
         const allEmbeddings = [];
 
         for (let i = 0; i < texts.length; i += batchSize) {
@@ -134,6 +176,7 @@ async function generateEmbeddings(requestId, payload) {
             const output = await extractor(batch, {
                 pooling: "mean",
                 normalize: true,
+                truncation: allowTruncation
             });
 
             allEmbeddings.push(...output.tolist());

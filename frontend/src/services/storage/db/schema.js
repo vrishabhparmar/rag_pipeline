@@ -20,16 +20,16 @@ db.version(1).stores({
         "&id, projectId, [projectId+status], [projectId+sourceType], updatedAt",
 
     documentRevisions:
-        "&id, documentId, contentHash, createdAt",
+        "&id, documentId, contentHash, [documentId+contentHash], createdAt",
 
     documentContents:
         "&revisionId",
 
     chunkSets:
-        "&id, projectId, documentRevisionId, processingRunId, createdAt",
+        "&id, projectId, documentRevisionId, processingRunId,status, createdAt",
 
     chunks:
-        "&id, projectId, chunkSetId, documentRevisionId, [chunkSetId+position]",
+        "&id, projectId, chunkSetId, documentRevisionId, &[chunkSetId+position]",
 
     embeddings:
         "&id, &[chunkId+modelKey], projectId, modelKey",
